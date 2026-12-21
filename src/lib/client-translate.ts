@@ -1,4 +1,36 @@
+import { MAX_TRANSLATE_CHARS } from "@/lib/limits";
+import { splitTranslateText } from "@/lib/translate-chunks";
+
 export async function translateText(opts: {
+  text: string;
+  sourceLang: string;
+  targetLang: string;
+  preserveLayout?: boolean;
+  onDelta?: (full: string) => void;
+  onProgress?: (index: number, total: number) => void;
+}): Promise<string> {
+  const chunks = splitTranslateText(opts.text, MAX_TRANSLATE_CHARS);
+  if (!chunks.length) throw new Error("没有要翻译的文本");
+  const joiner = opts.preserveLayout ? "\n" : "\n\n";
+  let combined = "";
+  for (let i = 0; i < chunks.length; i++) {
+    opts.onProgress?.(i + 1, chunks.length);
+    if (i > 0) {
+      combined += joiner;
+      opts.onDelta?.(combined);
+    }
+    const base = combined;
+    const piece = await translateOnce({
+      ...opts,
+      text: chunks[i],
+      onDelta: (full) => opts.onDelta?.(base + full),
+    });
+    combined = base + piece;
+  }
+  return combined;
+}
+
+async function translateOnce(opts: {
   text: string;
   sourceLang: string;
   targetLang: string;

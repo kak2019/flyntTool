@@ -183,6 +183,22 @@ export async function putPrivateObject(
   if (!res.ok) await ossError(res, "OSS 上传失败");
 }
 
+export async function headPrivateObject(config: OssConfig, objectKey: string) {
+  const resource = `/${config.bucket}/${objectKey}`;
+  const headers = authHeaders(config, "HEAD", resource);
+  const res = await fetch(`${endpoint(config)}/${encodedKey(objectKey)}`, {
+    method: "HEAD",
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) await ossError(res, "OSS 读取失败");
+  return {
+    size: Number(res.headers.get("content-length") || 0),
+    contentType: res.headers.get("content-type") || "",
+  };
+}
+
 export async function getPrivateObject(config: OssConfig, objectKey: string) {
   const resource = `/${config.bucket}/${objectKey}`;
   const headers = authHeaders(config, "GET", resource);
@@ -242,6 +258,30 @@ export async function listOssPrefix(config: OssConfig, prefix: string) {
     });
   }
   return items;
+}
+
+export function signedPutUrl(
+  config: OssConfig,
+  objectKey: string,
+  expiresAtSec: number,
+  contentType: string,
+) {
+  const resource = `/${config.bucket}/${objectKey}`;
+  const canonicalOss = "x-oss-object-acl:private\n";
+  const stringToSign = `PUT\n\n${contentType}\n${expiresAtSec}\n${canonicalOss}${resource}`;
+  const signature = sign(config.accessKeySecret, stringToSign);
+  const params = new URLSearchParams({
+    OSSAccessKeyId: config.accessKeyId,
+    Expires: String(expiresAtSec),
+    Signature: signature,
+  });
+  return {
+    url: `${endpoint(config)}/${encodedKey(objectKey)}?${params.toString()}`,
+    headers: {
+      "Content-Type": contentType,
+      "x-oss-object-acl": "private",
+    },
+  };
 }
 
 export function signedObjectUrl(config: OssConfig, objectKey: string, expiresAtSec: number) {

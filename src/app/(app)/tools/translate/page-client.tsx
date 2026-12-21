@@ -3,7 +3,8 @@
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { LANGUAGES, SOURCE_LANGUAGES } from "@/lib/languages";
 import { translateText } from "@/lib/client-translate";
-import { MAX_TRANSLATE_CHARS } from "@/lib/limits";
+import { MAX_TRANSLATE_CHARS, MAX_TRANSLATE_INPUT_CHARS } from "@/lib/limits";
+import { splitTranslateText } from "@/lib/translate-chunks";
 import { speakText } from "@/lib/speak";
 import { btnClass, fieldClass, primaryBtnClass, selectClass } from "@/lib/styles";
 
@@ -16,10 +17,15 @@ export default function TranslatePage() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [progress, setProgress] = useState("");
   const stopSpeak = useRef<(() => void) | null>(null);
 
   const count = useMemo(() => input.trim().length, [input]);
-  const overLimit = count > MAX_TRANSLATE_CHARS;
+  const chunkCount = useMemo(
+    () => (count ? splitTranslateText(input, MAX_TRANSLATE_CHARS).length : 0),
+    [input, count],
+  );
+  const overLimit = count > MAX_TRANSLATE_INPUT_CHARS;
   const canTranslate = count > 0 && !pending && !overLimit;
 
   function haltSpeak() {
@@ -39,6 +45,7 @@ export default function TranslatePage() {
     if (!canTranslate) return;
     haltSpeak();
     setPending(true);
+    setProgress("");
     setError("");
     setOutput("");
     try {
@@ -47,12 +54,14 @@ export default function TranslatePage() {
         sourceLang,
         targetLang,
         onDelta: setOutput,
+        onProgress: (index, total) => setProgress(total > 1 ? `${index}/${total}` : ""),
       });
       setOutput(text);
     } catch (err) {
       setError(err instanceof Error ? err.message : "翻译失败");
     } finally {
       setPending(false);
+      setProgress("");
     }
   }
 
@@ -110,8 +119,8 @@ export default function TranslatePage() {
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">快速翻译</h1>
       <p className="mt-1 text-sm text-zinc-500">
-        Qwen MT Flash。回车翻译，Shift + Enter 换行。单次最多 {MAX_TRANSLATE_CHARS}{" "}
-        字。译文用千问 TTS 朗读。
+        Qwen MT Flash。回车翻译，Shift + Enter 换行。超过 {MAX_TRANSLATE_CHARS}{" "}
+        字会自动分段翻译，全文最多 {MAX_TRANSLATE_INPUT_CHARS.toLocaleString("zh-CN")} 字。译文用千问 TTS 朗读。
       </p>
 
       <div className="mt-5 flex items-center gap-2 whitespace-nowrap">
@@ -162,7 +171,7 @@ export default function TranslatePage() {
             onClick={() => void run()}
             className={primaryBtnClass}
           >
-            {pending ? "翻译中…" : "翻译"}
+            {pending ? (progress ? `翻译中 ${progress}` : "翻译中…") : "翻译"}
           </button>
         </div>
       </div>
@@ -172,7 +181,8 @@ export default function TranslatePage() {
           <span className="mb-1.5 flex items-center justify-between text-sm font-medium">
             原文
             <span className={`font-normal ${overLimit ? "text-red-600" : "text-zinc-400"}`}>
-              {count} / {MAX_TRANSLATE_CHARS}
+              {count.toLocaleString("zh-CN")} / {MAX_TRANSLATE_INPUT_CHARS.toLocaleString("zh-CN")}
+              {chunkCount > 1 ? ` · ${chunkCount} 段` : ""}
             </span>
           </span>
           <textarea
@@ -217,7 +227,9 @@ export default function TranslatePage() {
       </div>
 
       {overLimit ? (
-        <p className="mt-3 text-sm text-red-600">超出字数上限，请缩短后再译。</p>
+        <p className="mt-3 text-sm text-red-600">
+          超出 {MAX_TRANSLATE_INPUT_CHARS.toLocaleString("zh-CN")} 字，请缩短后再译。
+        </p>
       ) : null}
       {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
     </div>

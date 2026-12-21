@@ -11,7 +11,7 @@ const compat = new FlatCompat({
 
 const eslintConfig = [
   {
-    ignores: ["src/lib/vendor/**", "src/learn/anatomy/kit/**"],
+    ignores: ["src/lib/vendor/**"],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
 ];

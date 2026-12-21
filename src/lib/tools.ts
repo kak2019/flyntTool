@@ -1,4 +1,4 @@
-export type ToolCategoryId = "dev" | "info" | "learn" | "life";
+export type ToolCategoryId = "dev" | "info" | "life";
 
 export type Tool = {
   id: string;
@@ -12,7 +12,6 @@ export type Tool = {
 export const toolCategories: { id: ToolCategoryId; name: string }[] = [
   { id: "dev", name: "开发" },
   { id: "info", name: "信息" },
-  { id: "learn", name: "学习" },
   { id: "life", name: "生活" },
 ];
 
@@ -102,7 +101,7 @@ export const tools: Tool[] = [
     name: "快速翻译",
     kicker: "文本",
     category: "info",
-    description: "Qwen MT Flash，自动检测语言，默认译成英语。",
+    description: "Qwen MT Flash，自动检测语言，默认译成英语。超过八千字会分段翻译。",
     href: "/tools/translate",
   },
   {
@@ -170,38 +169,6 @@ export const tools: Tool[] = [
     href: "/tools/news",
   },
   {
-    id: "math",
-    name: "数学辅导",
-    kicker: "数学",
-    category: "learn",
-    description: "按教材讲知识点、出题、批改和答疑。不超纲，公式按课本来。",
-    href: "/tools/math",
-  },
-  {
-    id: "planning",
-    name: "备课",
-    kicker: "教案",
-    category: "learn",
-    description: "按国家课程和教材进度写教学设计、学生学习单和课堂观察表。",
-    href: "/tools/planning",
-  },
-  {
-    id: "anatomy",
-    name: "解剖图",
-    kicker: "图解",
-    category: "learn",
-    description: "用 Anatomy 的 kit 画等轴测图，本地构建、WebGL 和审计。默认 MiMo Flash，可换 Pro。",
-    href: "/tools/anatomy",
-  },
-  {
-    id: "class-pet",
-    name: "班级宠物乐园",
-    kicker: "班级",
-    category: "learn",
-    description: "成长能量养成班级宠物。老师加减分，家长每天加分，星币用来照顾和领养。",
-    href: "/tools/class-pet",
-  },
-  {
     id: "countdown",
     name: "倒计时",
     kicker: "时间",
@@ -254,7 +221,7 @@ export const tools: Tool[] = [
     name: "临时文件架",
     kicker: "文件",
     category: "life",
-    description: "把文件放到 OSS 的 flyntpan，到期删除。分享链接不用登录。微信群码仍在 linchangweb。",
+    description: "小文件 20MB 以内经服务器上传，大文件直接传到 OSS，上限 200MB。也可以贴一段文本，打开就能复制。",
     href: "/tools/shelf",
   },
   {
