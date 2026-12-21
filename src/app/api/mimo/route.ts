@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
   return runMimoChat(req, body);
 }
 
-export async function runMimoChat(
+async function runMimoChat(
   req: NextRequest,
   body: MimoBody,
   override?: { system?: string; model?: string; search?: boolean; maxCompletion?: number },
