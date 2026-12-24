@@ -113,6 +113,14 @@ export const tools: Tool[] = [
     href: "/tools/mimo",
   },
   {
+    id: "deepseek",
+    name: "DeepSeek 对话",
+    kicker: "对话",
+    category: "info",
+    description: "deepseek-flash。可开深度思考和联网搜索，消息里的链接会自动阅读。",
+    href: "/tools/deepseek",
+  },
+  {
     id: "log-parse",
     name: "日志解析",
     kicker: "日志",

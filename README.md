@@ -16,6 +16,7 @@ cp .env.example .env.local
 
 - `SITE_PASSWORD`：打开网站用的密码
 - `DASHSCOPE_API_KEY`：阿里云百炼 Key，翻译和 PDF 对照都靠它
+- `DEEPSEEK_API_KEY`：DeepSeek 对话。深度思考和联网搜索都走这个 Key
 
 ```bash
 npm install
