@@ -5,6 +5,7 @@ export const MAX_MIMO_CHARS = 32000;
 export const MAX_MIMO_MESSAGES = 20;
 export const MAX_DEEPSEEK_CHARS = 32000;
 export const MAX_DEEPSEEK_MESSAGES = 24;
+export const MAX_DEEPSEEK_ATTACHMENTS = 8;
 export const MAX_MIMO_ATTACHMENTS = 6;
 export const MAX_MIMO_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_MIMO_FILE_BYTES = 2 * 1024 * 1024;

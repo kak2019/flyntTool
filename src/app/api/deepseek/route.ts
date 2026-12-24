@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { MAX_DEEPSEEK_CHARS, MAX_DEEPSEEK_MESSAGES } from "@/lib/limits";
-import { isDeepseekEffort, type DeepseekChatMessage } from "@/lib/deepseek";
+import { MAX_DEEPSEEK_ATTACHMENTS, MAX_DEEPSEEK_CHARS, MAX_DEEPSEEK_MESSAGES } from "@/lib/limits";
+import { deepseekFileIdOk, isDeepseekEffort, type DeepseekAttachment, type DeepseekChatMessage } from "@/lib/deepseek";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -28,6 +28,22 @@ function rateLimited(ip: string) {
   return rec.n > MAX_HITS;
 }
 
+function normalizeAttachments(raw: DeepseekAttachment[] | undefined) {
+  if (!Array.isArray(raw)) return [];
+  const out: DeepseekAttachment[] = [];
+  for (const item of raw) {
+    const fileId = String(item?.fileId ?? "");
+    if (!deepseekFileIdOk(fileId) || out.some((file) => file.fileId === fileId)) continue;
+    out.push({
+      fileId,
+      name: String(item?.name ?? "文件").slice(0, 180) || "文件",
+      kind: item?.kind === "image" ? "image" : "file",
+    });
+    if (out.length >= MAX_DEEPSEEK_ATTACHMENTS) break;
+  }
+  return out;
+}
+
 function upstreamError(status: number, raw: string) {
   let detail = raw.slice(0, 280);
   try {
@@ -38,6 +54,50 @@ function upstreamError(status: number, raw: string) {
     // keep raw slice
   }
   return `DeepSeek 接口失败（${status}）：${detail}`;
+}
+
+export async function GET(req: NextRequest) {
+  if (rateLimited(clientIp(req))) {
+    return NextResponse.json({ error: "请求太频繁，稍等再试" }, { status: 429 });
+  }
+
+  const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
+  if (!apiKey) {
+    return NextResponse.json({ error: "未配置 DEEPSEEK_API_KEY" }, { status: 500 });
+  }
+
+  const baseUrl = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/$/, "");
+  try {
+    const upstream = await fetch(`${baseUrl}/user/balance`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(20_000),
+      cache: "no-store",
+    });
+    const raw = await upstream.text();
+    if (!upstream.ok) {
+      return NextResponse.json({ error: upstreamError(upstream.status, raw) }, { status: 502 });
+    }
+    const data = JSON.parse(raw) as {
+      is_available?: boolean;
+      balance_infos?: {
+        currency?: string;
+        total_balance?: string;
+        granted_balance?: string;
+        topped_up_balance?: string;
+      }[];
+    };
+    const balances = (data.balance_infos ?? []).map((item) => ({
+      currency: item.currency === "USD" ? "USD" : "CNY",
+      total: String(item.total_balance ?? "0"),
+      granted: String(item.granted_balance ?? "0"),
+      toppedUp: String(item.topped_up_balance ?? "0"),
+    }));
+    return NextResponse.json({ available: data.is_available !== false, balances });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "查询余额失败";
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : "";
+    return NextResponse.json({ error: cause ? `${message}: ${cause}` : message }, { status: 502 });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -65,7 +125,17 @@ export async function POST(req: NextRequest) {
     .filter((item) => item && (item.role === "user" || item.role === "assistant"))
     .map((item) => {
       const content = String(item.content ?? "").trim();
-      if (item.role === "user") return { role: "user" as const, content };
+      if (item.role === "user") {
+        const attachments = normalizeAttachments(item.attachments);
+        if (!attachments.length) return { role: "user" as const, content };
+        return {
+          role: "user" as const,
+          content: [
+            ...attachments.map((file) => ({ type: "file" as const, file_id: file.fileId })),
+            { type: "text" as const, text: content || "请阅读这些文件。" },
+          ],
+        };
+      }
       const message: {
         role: "assistant";
         content: string;
@@ -81,13 +151,19 @@ export async function POST(req: NextRequest) {
       }
       return message;
     })
-    .filter((item) => item.content)
+    .filter((item) => (typeof item.content === "string" ? item.content : item.content.length > 0))
     .slice(-MAX_DEEPSEEK_MESSAGES);
 
   if (!messages.length || messages[messages.length - 1]?.role !== "user") {
-    return NextResponse.json({ error: "请先输入问题" }, { status: 400 });
+    return NextResponse.json({ error: "请先输入问题，或上传文件" }, { status: 400 });
   }
-  if (messages.some((item) => item.content.length > MAX_DEEPSEEK_CHARS)) {
+  if (
+    messages.some((item) =>
+      typeof item.content === "string"
+        ? item.content.length > MAX_DEEPSEEK_CHARS
+        : item.content.some((part) => part.type === "text" && part.text.length > MAX_DEEPSEEK_CHARS),
+    )
+  ) {
     return NextResponse.json(
       { error: `单条最多 ${MAX_DEEPSEEK_CHARS} 字，请缩短后再发` },
       { status: 400 },

@@ -20,12 +20,23 @@ export type DeepseekUsage = {
   fetch: number;
 };
 
+export type DeepseekAttachment = {
+  fileId: string;
+  name: string;
+  kind: "image" | "file";
+};
+
 export type DeepseekChatMessage = {
   role: "user" | "assistant";
   content: string;
   reasoning?: string;
   serverToolCalls?: unknown[];
+  attachments?: DeepseekAttachment[];
 };
+
+export function deepseekFileIdOk(value: string) {
+  return /^file-api-[A-Za-z0-9_-]{8,80}$/.test(value);
+}
 
 export function isDeepseekEffort(value: string): value is DeepseekEffort {
   return DEEPSEEK_EFFORTS.some((item) => item.id === value);

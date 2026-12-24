@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { chatDeepseek } from "@/lib/client-deepseek";
+import { ClipboardEvent, DragEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { chatDeepseek, uploadDeepseekFile } from "@/lib/client-deepseek";
 import {
   DEEPSEEK_EFFORTS,
+  type DeepseekAttachment,
   type DeepseekChatMessage,
   type DeepseekEffort,
   type DeepseekSource,
 } from "@/lib/deepseek";
-import { MAX_DEEPSEEK_CHARS } from "@/lib/limits";
+import { MAX_DEEPSEEK_ATTACHMENTS, MAX_DEEPSEEK_CHARS } from "@/lib/limits";
 import { markdownToHtml } from "@/lib/markdown";
 
 const CHAT_KEY = "flynt-deepseek-chats-v1";
@@ -33,8 +34,9 @@ function newId() {
 }
 
 function titleOf(messages: ChatItem[]) {
-  const first = messages.find((item) => item.role === "user")?.content.trim() ?? "";
-  return first.replace(/\s+/g, " ").slice(0, 24) || "新对话";
+  const first = messages.find((item) => item.role === "user");
+  const text = first?.content.trim() || first?.attachments?.[0]?.name || "";
+  return text.replace(/\s+/g, " ").slice(0, 24) || "新对话";
 }
 
 function loadChats(): Conversation[] {
@@ -82,6 +84,7 @@ function forApi(messages: ChatItem[]): DeepseekChatMessage[] {
     content: item.content,
     reasoning: item.reasoning,
     serverToolCalls: item.serverToolCalls,
+    attachments: item.attachments,
   }));
 }
 
@@ -95,7 +98,14 @@ function Bubble({ item, waitSec }: { item: ChatItem; waitSec: number }) {
     return (
       <div className="flex justify-end">
         <div className="max-w-[80%] rounded-2xl bg-[#f4f4f4] px-4 py-2.5 text-[15px] leading-7 text-[#1a1a1a]">
-          <p className="whitespace-pre-wrap break-words">{item.content}</p>
+          {item.attachments?.length ? (
+            <ul className="mb-1 space-y-0.5 text-[13px] text-[#666]">
+              {item.attachments.map((file) => (
+                <li key={file.fileId}>{file.name}</li>
+              ))}
+            </ul>
+          ) : null}
+          {item.content ? <p className="whitespace-pre-wrap break-words">{item.content}</p> : null}
         </div>
       </div>
     );
@@ -149,13 +159,19 @@ export default function DeepseekPage() {
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [ready, setReady] = useState(false);
+  const [balanceText, setBalanceText] = useState("");
+  const [balanceBusy, setBalanceBusy] = useState(false);
+  const [attachments, setAttachments] = useState<DeepseekAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const count = useMemo(() => input.trim().length, [input]);
   const overLimit = count > MAX_DEEPSEEK_CHARS;
-  const canSend = count > 0 && !pending && !overLimit;
+  const canSend = (count > 0 || attachments.length > 0) && !pending && !overLimit && !uploading;
 
   const groups = useMemo(() => {
     const order = ["今天", "昨天", "7 天内", "更早"];
@@ -232,12 +248,38 @@ export default function DeepseekPage() {
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [input]);
 
+  async function loadBalance() {
+    if (balanceBusy) return;
+    setBalanceBusy(true);
+    setBalanceText("");
+    try {
+      const res = await fetch("/api/deepseek");
+      const data = (await res.json()) as {
+        error?: string;
+        available?: boolean;
+        balances?: { currency: string; total: string; granted: string; toppedUp: string }[];
+      };
+      if (!res.ok) throw new Error(data.error || "查询余额失败");
+      const lines = (data.balances ?? []).map((item) => {
+        const unit = item.currency === "USD" ? "$" : "¥";
+        return `${unit}${item.total}（充值 ${unit}${item.toppedUp} · 赠金 ${unit}${item.granted}）`;
+      });
+      const prefix = data.available === false ? "余额不足 · " : "";
+      setBalanceText(lines.length ? prefix + lines.join("；") : "没有查到余额");
+    } catch (err) {
+      setBalanceText(err instanceof Error ? err.message : "查询余额失败");
+    } finally {
+      setBalanceBusy(false);
+    }
+  }
+
   function startNewChat() {
     abortRef.current?.abort();
     setPending(false);
     setActiveId(newId());
     setMessages([]);
     setInput("");
+    setAttachments([]);
     setError("");
     setSidebarOpen(false);
     inputRef.current?.focus();
@@ -253,8 +295,35 @@ export default function DeepseekPage() {
     setActiveId(chat.id);
     setMessages(chat.messages);
     setInput("");
+    setAttachments([]);
     setError("");
     setSidebarOpen(false);
+  }
+
+  async function addFiles(list: FileList | File[] | null | undefined) {
+    const files = list ? Array.from(list) : [];
+    if (!files.length || pending || uploading) return;
+    const room = Math.max(0, MAX_DEEPSEEK_ATTACHMENTS - attachments.length);
+    if (room <= 0) {
+      setError(`最多 ${MAX_DEEPSEEK_ATTACHMENTS} 个文件`);
+      return;
+    }
+    setError("");
+    setUploading(true);
+    try {
+      const added: DeepseekAttachment[] = [];
+      for (const file of files.slice(0, room)) {
+        try {
+          added.push(await uploadDeepseekFile(file));
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "上传失败");
+        }
+      }
+      if (added.length) setAttachments((cur) => [...cur, ...added].slice(0, MAX_DEEPSEEK_ATTACHMENTS));
+      if (files.length > room) setError(`最多 ${MAX_DEEPSEEK_ATTACHMENTS} 个文件`);
+    } finally {
+      setUploading(false);
+    }
   }
 
   function removeChat(id: string) {
@@ -269,8 +338,14 @@ export default function DeepseekPage() {
   async function send() {
     if (!canSend) return;
     const text = input.trim();
-    const nextMessages: ChatItem[] = [...messages, { role: "user", content: text }];
+    const files = attachments;
+    if (!text && !files.length) return;
+    const nextMessages: ChatItem[] = [
+      ...messages,
+      { role: "user", content: text, attachments: files.length ? files : undefined },
+    ];
     setInput("");
+    setAttachments([]);
     setError("");
     setPending(true);
     setMessages([...nextMessages, { role: "assistant", content: "", pending: true }]);
@@ -361,6 +436,22 @@ export default function DeepseekPage() {
     }
   }
 
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(e.clipboardData?.items ?? [])
+      .filter((item) => item.kind === "file")
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file));
+    if (!files.length) return;
+    e.preventDefault();
+    void addFiles(files);
+  }
+
+  function onDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragging(false);
+    void addFiles(e.dataTransfer.files);
+  }
+
   const sidebar = (
     <aside className="flex h-full w-[260px] shrink-0 flex-col bg-[#f9f9f9] px-3 py-3">
       <div className="mb-3 flex items-center justify-between px-1">
@@ -414,6 +505,17 @@ export default function DeepseekPage() {
           ))
         )}
       </div>
+      <div className="mt-2 border-t border-[#ececec] px-1 pb-12 pt-2">
+        <button
+          type="button"
+          onClick={() => void loadBalance()}
+          disabled={balanceBusy}
+          className="text-left text-[13px] text-[#4d6bfe] hover:underline disabled:text-[#b0b0b0]"
+        >
+          {balanceBusy ? "正在查询余额…" : "查询余额"}
+        </button>
+        {balanceText ? <p className="mt-1 text-[12px] leading-5 text-[#666]">{balanceText}</p> : null}
+      </div>
     </aside>
   );
 
@@ -454,17 +556,68 @@ export default function DeepseekPage() {
           <div className="mx-auto w-full max-w-[780px]">
             {error ? <p className="mb-2 text-sm text-red-600">{error}</p> : null}
             {overLimit ? <p className="mb-2 text-sm text-red-600">超出字数上限，请缩短后再发。</p> : null}
-            <div className="rounded-[24px] border border-[#e6e6e6] bg-white px-4 pb-3 pt-3 shadow-[0_8px_24px_rgba(0,0,0,0.04)]">
+            <div
+              className={`rounded-[24px] border bg-white px-4 pb-3 pt-3 shadow-[0_8px_24px_rgba(0,0,0,0.04)] ${
+                dragging ? "border-[#4d6bfe]" : "border-[#e6e6e6]"
+              }`}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragOver={(e) => e.preventDefault()}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+            >
+              {attachments.length ? (
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {attachments.map((file) => (
+                    <span
+                      key={file.fileId}
+                      className="flex max-w-48 items-center gap-1 rounded-full bg-[#f4f4f4] px-2.5 py-1 text-[12px] text-[#444]"
+                    >
+                      <span className="truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        aria-label={`移除 ${file.name}`}
+                        className="text-[#999]"
+                        onClick={() => setAttachments((cur) => cur.filter((item) => item.fileId !== file.fileId))}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <textarea
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={onKeyDown}
+                onPaste={onPaste}
                 rows={1}
-                placeholder="给 DeepSeek 发送消息"
+                placeholder="给 DeepSeek 发送消息，或把文件拖进来"
                 className="max-h-[180px] w-full resize-none bg-transparent text-[15px] leading-6 outline-none placeholder:text-[#b0b0b0]"
               />
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                className="hidden"
+                accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.json,.xlsx,.xls,.epub,.mobi,.py,.ts,.js,.html,.xml,.yml,.yaml,.log"
+                onChange={(e) => {
+                  void addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
               <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pending || uploading || attachments.length >= MAX_DEEPSEEK_ATTACHMENTS}
+                  onClick={() => fileRef.current?.click()}
+                  className="rounded-full bg-[#f4f4f4] px-3 py-1 text-[13px] text-[#666] disabled:text-[#bbb]"
+                >
+                  {uploading ? "正在上传…" : "上传文件"}
+                </button>
                 <button
                   type="button"
                   disabled={pending}

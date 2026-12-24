@@ -45,6 +45,24 @@ function actionText(call: ToolCall | undefined) {
   return "正在检索…";
 }
 
+export async function uploadDeepseekFile(file: File) {
+  const body = new FormData();
+  body.set("file", file);
+  const res = await fetch("/api/deepseek/files", { method: "POST", body });
+  const data = (await res.json().catch(() => ({}))) as {
+    fileId?: string;
+    name?: string;
+    kind?: "image" | "file";
+    error?: string;
+  };
+  if (!res.ok || !data.fileId) throw new Error(data.error || `${file.name} 上传失败`);
+  return {
+    fileId: data.fileId,
+    name: data.name || file.name,
+    kind: data.kind === "image" ? ("image" as const) : ("file" as const),
+  };
+}
+
 export async function chatDeepseek(opts: {
   messages: DeepseekChatMessage[];
   thinking: boolean;
