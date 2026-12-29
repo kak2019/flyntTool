@@ -6,6 +6,8 @@ import { hotelWatchRunning, startHotelWatcher, requestHotelScan } from "@/lib/ho
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const pausedPlaceIds = new Set<string>(HOTEL_PLACES.filter((place) => place.paused).map((place) => place.id));
+
 function fail(err: unknown, fallback: string) {
   const message = err instanceof Error ? err.message : fallback;
   return NextResponse.json({ error: message }, { status: 400 });
@@ -13,8 +15,8 @@ function fail(err: unknown, fallback: string) {
 
 function placeList(custom: { id: string; title: string }[]) {
   return [
-    ...HOTEL_PLACES.map((place) => ({ id: place.id, title: place.title, custom: false })),
-    ...custom.map((place) => ({ id: place.id, title: place.title, custom: true })),
+    ...HOTEL_PLACES.map(({ id, title, paused }) => ({ id, title, paused, custom: false })),
+    ...custom.map(({ id, title }) => ({ id, title, paused: false, custom: true })),
   ];
 }
 
@@ -28,7 +30,7 @@ export async function GET() {
     lastRunAt: store.lastRunAt,
     lastError: store.lastError,
     checkIn: store.checkIn,
-    deals: store.deals,
+    deals: store.deals.filter((deal) => !pausedPlaceIds.has(deal.placeId)),
     notified: store.notified,
   });
 }

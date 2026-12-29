@@ -213,7 +213,7 @@ export const tools: Tool[] = [
     name: "酒店盯价",
     kicker: "出行",
     category: "life",
-    description: "每小时看天津、云南和自己加的城市。低于 300 元用 Server酱 通知，相同的不发第二遍。",
+    description: "每小时看天津和自己加的城市，云南已暂停。低于 300 元用 Server酱 通知，相同的不发第二遍。",
     href: "/tools/hotel",
   },
   {

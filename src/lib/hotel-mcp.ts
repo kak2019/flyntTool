@@ -1,12 +1,12 @@
 export const HOTEL_PRICE_LIMIT = 300;
 
 export const HOTEL_PLACES = [
-  { id: "tianjin", title: "天津", place: "天津 中国" },
-  { id: "kunming", title: "云南 · 昆明", place: "昆明 中国" },
-  { id: "dali", title: "云南 · 大理", place: "大理 中国" },
-  { id: "lijiang", title: "云南 · 丽江", place: "丽江 中国" },
-  { id: "banna", title: "云南 · 西双版纳", place: "西双版纳 中国" },
-  { id: "shangrila", title: "云南 · 香格里拉", place: "香格里拉 中国" },
+  { id: "tianjin", title: "天津", place: "天津 中国", paused: false },
+  { id: "kunming", title: "云南 · 昆明", place: "昆明 中国", paused: true },
+  { id: "dali", title: "云南 · 大理", place: "大理 中国", paused: true },
+  { id: "lijiang", title: "云南 · 丽江", place: "丽江 中国", paused: true },
+  { id: "banna", title: "云南 · 西双版纳", place: "西双版纳 中国", paused: true },
+  { id: "shangrila", title: "云南 · 香格里拉", place: "香格里拉 中国", paused: true },
 ] as const;
 
 export type HotelPlaceId = (typeof HOTEL_PLACES)[number]["id"];

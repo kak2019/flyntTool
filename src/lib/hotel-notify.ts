@@ -74,6 +74,7 @@ export async function runHotelScan(): Promise<HotelWatchResult> {
   }
 
   for (const place of HOTEL_PLACES) {
+    if (place.paused) continue;
     await collect(place.id, place.title, place.place);
   }
   for (const place of (await readHotelStore()).places) {

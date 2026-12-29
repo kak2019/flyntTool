@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import type { HotelDeal } from "@/lib/hotel-store";
 import { fieldClass, primaryBtnClass } from "@/lib/styles";
 
-type PlaceChip = { id: string; title: string; custom: boolean };
+type PlaceChip = { id: string; title: string; paused: boolean; custom: boolean };
 
 type Status = {
   running: boolean;
@@ -104,6 +104,7 @@ export default function HotelPage() {
         {places.map((place) => (
           <span key={place.id} className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-3 py-1 text-sm">
             {place.title}
+            {place.paused ? <span className="text-xs text-zinc-500">已暂停</span> : null}
             {place.custom ? (
               <button
                 type="button"
